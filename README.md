@@ -1,8 +1,8 @@
-# kp-keybox（人工维护版）
+# kp-keybox
 
-基于 `wangyishanjiadao/kp-keybox` Fork 改造的 **纯人工维护** Android Keybox 分发仓库，已移除原仓库的 GitHub Actions 自动同步任务与爬虫脚本，仅保留静态 `key` 与 `meta.txt`，避免上游镜像停更或被覆盖。
+**纯人工维护**的 Android Keybox 分发仓库，供 `keybox` / `automation` 模块（`source_takr.sh`）以及 `kptool-ksu-cli`（`src/keybox.rs`）通过 GitHub Raw 及多条加速代理链路拉取使用。
 
-兼容 `keybox` / `automation` 模块（`source_takr.sh`）以及 `kptool-ksu-cli`（`src/keybox.rs`）的原有拉取格式。
+> 变更说明：由于上游无验证镜像源（`rawbin.dpejoh.com`）已停更且 `keybox.kowx712.cc` 下载接口强制人机校验，本仓库已移除原 GitHub Actions 自动同步任务与爬虫脚本，改为纯人工上传维护 `key` 与 `meta.txt`。
 
 ---
 
@@ -21,7 +21,7 @@ version=70
 serial=e6b9df76915c2fd4d14d50f151b88c13
 manufacturer=nubia
 expires=2026-12-30T06:55:29Z
-updated=2026-12-18T18:18:00Z
+updated=2026-12-18T18:18:27Z
 sha256=96dc59af1066f513fbea32b54f40cc088410fd85e51620d22d9585b38bb0310b
 ```
 
@@ -32,16 +32,14 @@ sha256=96dc59af1066f513fbea32b54f40cc088410fd85e51620d22d9585b38bb0310b
 ## 二、客户端拉取地址
 
 - **Raw 直链**：
-  - `https://raw.githubusercontent.com/brunorezende923758934-coder/kp-keybox/main/key`
-  - `https://raw.githubusercontent.com/brunorezende923758934-coder/kp-keybox/main/meta.txt`
-- **加速代理前缀**（按原有方式直接拼接在 Raw 直链前）：
+  - `https://raw.githubusercontent.com/wangyishanjiadao/kp-keybox/main/key`
+  - `https://raw.githubusercontent.com/wangyishanjiadao/kp-keybox/main/meta.txt`
+- **加速代理前缀**（直接拼接在 Raw 直链前）：
   - `https://gh-proxy.com/`
   - `https://gh-proxy.org/`
   - `https://githubproxy.cc/`
   - `https://gh.llkk.cc/`
   - `https://api-ghp.fjy.zone/`
-
-若要让下游模块 / CLI 切换到本仓库，只需将 `route.sh` 中的 `KP_SOURCE` 与 `keybox.rs` 中的 `KP_RAW` 改为上面的 `key` 直链即可。
 
 ---
 
