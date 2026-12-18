@@ -259,6 +259,7 @@ def main():
     ap.add_argument("--aliases", default="", help="自定义匹配别名（逗号分隔小写）")
     ap.add_argument("--version", default="", help="版本号（例如 71）")
     ap.add_argument("--source", default="TAKR", help="来源标记（默认 TAKR）")
+    ap.add_argument("--force", action="store_true", help="强制覆盖（忽略旧版/重复检查）")
     args = ap.parse_args()
 
     repo_root = pathlib.Path(__file__).resolve().parent.parent
@@ -285,6 +286,21 @@ def main():
 
     prof_dir = repo_root / "keys" / pid
     prof_dir.mkdir(parents=True, exist_ok=True)
+
+    # 每个机型仅保留最新 1 份：同哈希跳过，旧到期时间默认拒绝覆盖
+    old_meta = read_meta(prof_dir / "meta.txt")
+    if not args.force and old_meta:
+        old_sha = old_meta.get("sha256", "")
+        old_exp = old_meta.get("expires", "")
+        if old_sha == info["sha256"]:
+            n = rebuild_index(repo_root)
+            print(f"SKIP duplicate profile={pid} sha256={info['sha256'][:16]} (total_profiles={n})")
+            return 0
+        if old_exp and info["expires"] and info["expires"] < old_exp:
+            print(
+                f"SKIP older profile={pid}: new expires={info['expires']} < current expires={old_exp} (use --force to override)"
+            )
+            return 0
 
     b64 = base64.b64encode(raw).decode("ascii") + "\n"
     (prof_dir / "key").write_bytes(b64.encode("ascii"))
