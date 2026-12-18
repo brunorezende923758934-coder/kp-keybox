@@ -1,99 +1,97 @@
 # kp-keybox
 
-**纯人工维护**的 Android Keybox 分发仓库，供 `keybox` / `automation` 模块（`source_takr.sh`）以及 `kptool-ksu-cli`（`src/keybox.rs`）通过 GitHub Raw 及多条加速代理链路拉取使用。
+**纯人工维护、按机型分目录分发**的 Android Keybox 仓库，供附加模块（`automation` / `keybox`）及 `kptool-ksu-cli` 通过 GitHub Raw 及多条加速代理链路自动识别本机或手动选择机型拉取。
 
-> 变更说明：由于上游无验证镜像源（`rawbin.dpejoh.com`）已停更且 `keybox.kowx712.cc` 下载接口强制人机校验，本仓库已移除原 GitHub Actions 自动同步任务与爬虫脚本，改为纯人工上传维护 `key` 与 `meta.txt`。
+> 说明：已移除原 GitHub Actions 自动同步脚本；客户端拉取时先读取 `index.txt`，按本机 `manufacturer / brand / model / device` 自动匹配对应机型 Keybox，**小众机型匹配不到时默认回退拉取 `oneplus`**，也支持在 WebUI 中手动指定任意已收录机型。
 
 ---
 
-## 一、仓库文件说明
+## 一、仓库目录结构
 
-| 文件 | 格式与用途 |
-| :--- | :--- |
-| `key` | **标准单行 Base64**（无折行、末尾 LF）编码的 `keybox.xml`。客户端拉取后执行 `base64 -d` 并校验 `<AndroidAttestation>` 与证书链，即可写入 Oh My Keymint / Tricky Store。 |
-| `meta.txt` | 键值对元数据（LF 换行），供客户端展示版本号、序列号、到期时间等信息。 |
-
-`meta.txt` 字段约定：
-
-```ini
-source=TAKR
-version=70
-serial=e6b9df76915c2fd4d14d50f151b88c13
-manufacturer=nubia
-expires=2026-12-30T06:55:29Z
-updated=2026-12-18T18:18:27Z
-sha256=96dc59af1066f513fbea32b54f40cc088410fd85e51620d22d9585b38bb0310b
+```text
+kp-keybox/
+├── index.txt                  # ★ 机型索引表（| 分隔，客户端自动匹配与 WebUI 机型列表唯一数据源）
+├── key                        # 兼容旧客户端的默认 Keybox（与 keys/oneplus/key 保持一致）
+├── meta.txt                   # 兼容旧客户端的默认元数据（与 keys/oneplus/meta.txt 保持一致）
+├── tools/
+│   └── import_keybox.py       # 本地一键导入脚本：自动解析 RKP 制造商/有效期/序列号并重建 index.txt
+└── keys/
+    ├── oneplus/               # 默认兜底机型（OnePlus）
+    │   ├── key                # 标准单行 Base64（LF 换行）
+    │   └── meta.txt           # 该机型元数据
+    └── nubia/                 # 努比亚 / 红魔
+        ├── key
+        └── meta.txt
 ```
 
-> 说明：设备端 `source_takr.sh` 会读取 `version=`、`serial=`、`expires=` 三个字段；其余字段为人工运维参考。
+### `index.txt` 索引协议
+
+`index.txt` 采用纯文本 `|` 分隔（UTF-8 / LF，Android `sh` / `awk` 零依赖解析）：
+
+```text
+# 格式: id|显示名|匹配别名(逗号分隔小写)|key路径|meta路径|版本|到期时间|序列号
+default=oneplus
+oneplus|OnePlus (一加 / 默认)|oneplus|keys/oneplus/key|keys/oneplus/meta.txt|71|2026-12-27T21:33:31Z|19c0253ba1bf9bf62af2d1c20e98f828
+nubia|Nubia (努比亚 / 红魔)|nubia,redmagic|keys/nubia/key|keys/nubia/meta.txt|70|2026-12-30T06:55:29Z|e6b9df76915c2fd4d14d50f151b88c13
+```
+
+- **`default=oneplus`**：小众机型或未收录品牌在自动模式下均默认回退到 `oneplus`。
+- **动态扩展**：只需新增 `keys/<品牌>/key`、`keys/<品牌>/meta.txt` 并在 `index.txt` 增加一行，附加模块 WebUI 刷新列表即可自动显示并支持匹配，无需重新刷入模块。
 
 ---
 
-## 二、客户端拉取地址
+## 二、客户端匹配规则与拉取地址
 
-- **Raw 直链**：
-  - `https://raw.githubusercontent.com/wangyishanjiadao/kp-keybox/main/key`
-  - `https://raw.githubusercontent.com/wangyishanjiadao/kp-keybox/main/meta.txt`
-- **加速代理前缀**（直接拼接在 Raw 直链前）：
-  - `https://gh-proxy.com/`
-  - `https://gh-proxy.org/`
-  - `https://githubproxy.cc/`
-  - `https://gh.llkk.cc/`
-  - `https://api-ghp.fjy.zone/`
+1. **自动模式（`profile=auto`，默认）**：
+   - 读取本机 `ro.product.manufacturer` / `ro.product.brand` / `ro.product.model` / `ro.product.device`（及 `vendor` 对应属性）；
+   - 按 `index.txt` 中各机型的 `id` 与 `aliases` 匹配（精确词匹配优先，其次子串匹配）；
+   - 未命中任何机型时，默认拉取 `default=oneplus`。
+2. **手动模式（`profile=<id>`）**：
+   - 直接在 WebUI 选择仓库 `index.txt` 中的指定机型（如 `oneplus`、`nubia` 等），拉取并持久化该选择。
+3. **Raw 地址与加速前缀**：
+   - 索引：`https://raw.githubusercontent.com/wangyishanjiadao/kp-keybox/main/index.txt`
+   - 默认兜底：`https://raw.githubusercontent.com/wangyishanjiadao/kp-keybox/main/key`
+   - 加速前缀：`https://gh-proxy.com/`、`https://gh-proxy.org/`、`https://githubproxy.cc/`、`https://gh.llkk.cc/`、`https://api-ghp.fjy.zone/`
 
 ---
 
-## 三、人工上传 / 更新 Keybox 流程
+## 三、人工上传 / 新增机型流程
 
-### 方式 A：本地转换后 Git 推送（推荐）
+### 方式 A：使用内置 `tools/import_keybox.py` 一键导入（推荐）
 
-拿到新的明文 `keybox.xml` 后，在仓库根目录运行下面命令（Windows PowerShell / Linux / macOS 通用，需 Python 3）：
+拿到新的明文 `keybox.xml` 后，在仓库根目录执行（自动解析叶证书的 RKP `manufacturer`、序列号、到期时间与 SHA-256，写入 `keys/<id>/`、重建 `index.txt`，若导入 `oneplus` 自动同步根目录 `key` 与 `meta.txt`）：
 
 ```bash
-python -c '
-import base64, datetime as dt, hashlib, pathlib, re, sys
-xml_path = pathlib.Path(sys.argv[1])
-version  = sys.argv[2]   # 例如 70
-expires  = sys.argv[3]   # 例如 2026-12-30T06:55:29Z
-mfr      = sys.argv[4]   # 例如 nubia / OnePlus / unknown
-raw = xml_path.read_bytes()
-txt = raw.decode("utf-8", "replace")
-assert "<AndroidAttestation>" in txt and "<NumberOfKeyboxes>" in txt and txt.count("BEGIN CERTIFICATE") >= 2
-m = re.search(r"DeviceID=\"([^\"]+)\"", txt)
-serial = m.group(1) if m else ""
-pathlib.Path("key").write_bytes((base64.b64encode(raw).decode("ascii") + "\n").encode("ascii"))
-now = dt.datetime.now(dt.timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
-meta = (
-    f"source=TAKR\nversion={version}\nserial={serial}\n"
-    f"manufacturer={mfr}\nexpires={expires}\nupdated={now}\n"
-    f"sha256={hashlib.sha256(raw).hexdigest()}\n"
-)
-pathlib.Path("meta.txt").write_bytes(meta.encode("utf-8"))
-print("OK:", serial, hashlib.sha256(raw).hexdigest()[:16])
-' "path/to/keybox.xml" "70" "2026-12-30T06:55:29Z" "nubia"
+# 自动识别 RKP 制造商并导入（例如 OnePlus -> keys/oneplus，nubia -> keys/nubia）
+python tools/import_keybox.py "path/to/keybox.xml" --version 72
+
+# 手动指定目录 ID / 显示名 / 别名（适合非 RKP 或自定义分组）
+python tools/import_keybox.py "path/to/keybox.xml" --profile xiaomi --version 73 --aliases "xiaomi,redmi,poco"
+
+# 仅根据 keys/ 目录重新生成 index.txt
+python tools/import_keybox.py
 ```
 
 提交并推送：
 
 ```bash
-git add key meta.txt
-git commit -m "update keybox: TAKR v70"
+git add index.txt key meta.txt keys/
+git commit -m "update keybox: <brand> v<ver>"
 git push origin main
 ```
 
-### 方式 B：GitHub 网页端直接编辑更新
+### 方式 B：GitHub 网页端手动上传
 
 1. 本地将 `keybox.xml` 转为**单行无换行 Base64**：
-   - **PowerShell**：`[Convert]::ToBase64String([IO.File]::ReadAllBytes("keybox.xml")) | Set-Clipboard`
-   - **Linux / macOS**：`base64 -w0 keybox.xml`（macOS 用 `base64 -i keybox.xml | tr -d '\n'`）
-2. 在 GitHub 网页打开本仓库的 `key` 文件 → 点击右上角编辑 → 粘贴覆盖全部内容 → 提交。
-3. 同步编辑 `meta.txt`，更新 `version`、`serial`、`manufacturer`、`expires`、`updated`、`sha256`。
+   - PowerShell：`[Convert]::ToBase64String([IO.File]::ReadAllBytes("keybox.xml")) | Set-Clipboard`
+   - Linux / macOS：`base64 -w0 keybox.xml`
+2. 在 GitHub 网页上传或编辑 `keys/<机型id>/key` 与 `keys/<机型id>/meta.txt`。
+3. 编辑根目录 `index.txt` 对应行（更新版本号、到期时间、序列号）；若更新的是 `oneplus`，同步覆盖根目录 `key` 与 `meta.txt`。
 
 ---
 
 ## 四、注意事项
 
-- **严禁提交明文 `keybox.xml` 以外的私有凭据或 Token**，本仓库为公开仓库。
-- **格式校验**：`key` 必须是标准 Base64 字母表（`A-Za-z0-9+/`），不可包含 BOM 或多余 HTML 内容；换行符保持 `LF`。
-- **关于 RKP 制造商信息**：RKP 硬件 Keybox 的叶证书扩展 OID `1.3.6.1.4.1.11129.2.1.30`（CBOR）仅携带 `manufacturer`（制造商，如 `nubia` / `OnePlus`）、形态（`PHONE`）与安全补丁日期，不包含具体机型型号名。
-- **有效期检查**：更新前建议核对叶证书 `NotAfter` 及 Google 官方吊销表 `https://android.googleapis.com/attestation/status?encrypted=0`。
+- 本仓库为公开仓库，严禁提交任何私有凭据或 Token。
+- `key` 必须为标准 Base64（`A-Za-z0-9+/`），不含 BOM 与多余空白，保持 `LF` 换行。
+- RKP 硬件证书扩展 OID `1.3.6.1.4.1.11129.2.1.30` 携带 `manufacturer`（制造商，如 `OnePlus`、`nubia`），不含具体机型型号名，因此按制造商/品牌级目录管理。
